@@ -1,11 +1,13 @@
 import asyncio
 import html
 import ipaddress
+import json
 import mimetypes
 import os
 import re
 import shutil
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -33,6 +35,7 @@ MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_SECONDS", "300"))  # 5 minutes
 MAX_THUMB_BYTES = 5 * 1024 * 1024  # 5 MB
 FFMPEG_PATH = shutil.which("ffmpeg")
+FFPROBE_PATH = shutil.which("ffprobe")
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -200,15 +203,42 @@ def has_direct_extension(url: str) -> bool:
 
 def sanitize_filename(name: str, default: str = "download") -> str:
     name = (name or "").strip()
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)
-    name = re.sub(r"\s+", " ", name).strip(" .")
+    name = name.replace("|", " - ").replace("·", " ").replace("•", " ")
+    name = re.sub(r'[\r\n\t<>:"/\\?*\x00-\x1f]', " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" .-_")
     if not name:
         name = default
-    # Limit filename length safely (preserving extension)
-    if len(name) > 150:
-        stem, ext = os.path.splitext(name)
-        name = stem[: 150 - len(ext)].rstrip(" .") + ext
-    return name
+    stem, ext = os.path.splitext(name)
+    stem = stem.rstrip(" .-_") or default
+    # Keep filenames safely under 100 chars for Windows, Android, and iOS compatibility
+    if len(stem) + len(ext) > 100:
+        stem = stem[: max(1, 100 - len(ext))].rstrip(" .-_") or default
+    return f"{stem}{ext}"
+
+
+def explicit_mime_type(filepath: Path) -> str:
+    ext = filepath.suffix.lower()
+    mapping = {
+        ".mp4": "video/mp4",
+        ".m4v": "video/mp4",
+        ".mov": "video/quicktime",
+        ".webm": "video/webm",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".aac": "audio/aac",
+        ".wav": "audio/wav",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".pdf": "application/pdf",
+        ".zip": "application/zip",
+    }
+    if ext in mapping:
+        return mapping[ext]
+    guessed, _ = mimetypes.guess_type(filepath.name)
+    return guessed or "application/octet-stream"
 
 
 def build_content_disposition(filename: str) -> str:
@@ -868,6 +898,106 @@ def run_direct_download(job_id: str, url: str, folder: Path, preferred_name: Opt
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def probe_media_codecs(filepath: Path) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """Returns (video_codec, video_pix_fmt, audio_codec) using ffprobe."""
+    if not FFPROBE_PATH:
+        return None, None, None
+    try:
+        res = subprocess.run(
+            [
+                FFPROBE_PATH,
+                "-v", "error",
+                "-show_entries", "stream=codec_type,codec_name,pix_fmt",
+                "-of", "json",
+                str(filepath),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return None, None, None
+        data = json.loads(res.stdout)
+        vcodec = None
+        pix_fmt = None
+        acodec = None
+        for st in data.get("streams", []):
+            if st.get("codec_type") == "video" and not vcodec:
+                vcodec = (st.get("codec_name") or "").lower()
+                pix_fmt = (st.get("pix_fmt") or "").lower()
+            elif st.get("codec_type") == "audio" and not acodec:
+                acodec = (st.get("codec_name") or "").lower()
+        return vcodec, pix_fmt, acodec
+    except Exception:
+        return None, None, None
+
+
+def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
+    """Guarantees universal MP4 playback across iOS (iPhone/iPad), Android, Windows, and macOS.
+    Target: H.264 (yuv420p) video + AAC audio + faststart moov atom."""
+    if not FFMPEG_PATH:
+        return out_path
+    if out_path.suffix.lower() not in (".mp4", ".m4v", ".mkv", ".webm", ".mov", ".flv", ".avi"):
+        return out_path
+
+    vcodec, pix_fmt, acodec = probe_media_codecs(out_path)
+    video_ok = (vcodec == "h264") and (pix_fmt in ("yuv420p", "yuvj420p", ""))
+    audio_ok = (acodec is None) or (acodec == "aac")
+    is_mp4 = out_path.suffix.lower() == ".mp4"
+
+    target = out_path.with_name(f"{out_path.stem}.universal.mp4")
+
+    try:
+        if video_ok and audio_ok:
+            # Super-fast stream copy remux with +faststart (no quality loss)
+            cmd = [
+                FFMPEG_PATH, "-y", "-i", str(out_path),
+                "-c", "copy",
+                "-movflags", "+faststart",
+                str(target),
+            ]
+        elif video_ok and not audio_ok:
+            # Copy H.264 video, convert audio (e.g. Opus/Vorbis) to AAC for iOS/Windows
+            update_job(job_id, status="processing", progress=99.4)
+            cmd = [
+                FFMPEG_PATH, "-y", "-i", str(out_path),
+                "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                "-movflags", "+faststart",
+                str(target),
+            ]
+        else:
+            # Transcode AV1 / VP9 / 10-bit HEVC to universal H.264 (yuv420p) + AAC
+            update_job(job_id, status="processing", progress=99.5)
+            cmd = [
+                FFMPEG_PATH, "-y", "-i", str(out_path),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1",
+                "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                "-movflags", "+faststart",
+                str(target),
+            ]
+
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+        if res.returncode == 0 and target.exists() and target.stat().st_size > 0:
+            final_mp4 = out_path.with_suffix(".mp4")
+            try:
+                if out_path.exists():
+                    out_path.unlink()
+            except OSError:
+                pass
+            target.rename(final_mp4)
+            return final_mp4
+        if target.exists():
+            target.unlink(missing_ok=True)
+    except Exception:
+        if target.exists():
+            target.unlink(missing_ok=True)
+
+    return out_path if is_mp4 else out_path
+
+
 def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: Path) -> None:
     try:
         update_job(job_id, status="downloading", progress=0)
@@ -905,7 +1035,7 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
                 update_job(job_id, status="processing", progress=99.2)
 
         ydl_opts: Dict[str, Any] = {
-            "outtmpl": str(folder / "%(title).120s.%(ext)s"),
+            "outtmpl": str(folder / "%(title).100s.%(ext)s"),
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
@@ -913,7 +1043,7 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
             "postprocessor_hooks": [postprocessor_hook],
             "http_headers": {"User-Agent": USER_AGENT},
             "max_filesize": MAX_FILE_SIZE_BYTES,
-            "windowsfilenames": False,
+            "windowsfilenames": True,
             "retries": 3,
             "fragment_retries": 3,
         }
@@ -932,23 +1062,37 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
                     }
                 ]
         else:
+            # Always prefer H.264 (avc1) + AAC (mp4a) for universal iOS / Android / Windows playback
+            ydl_opts["format_sort"] = ["vcodec:h264", "acodec:aac", "res", "ext:mp4:m4a"]
             if quality.isdigit():
                 h = int(quality)
                 if FFMPEG_PATH:
                     ydl_opts["format"] = (
+                        f"bestvideo[vcodec^=avc1][height<={h}]+bestaudio[acodec^=mp4a]/"
+                        f"bestvideo[vcodec^=avc][height<={h}]+bestaudio[ext=m4a]/"
+                        f"best[vcodec^=avc1][height<={h}][ext=mp4]/"
                         f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/"
                         f"bestvideo[height<={h}]+bestaudio/"
                         f"best[height<={h}][ext=mp4]/best[height<={h}]/best"
                     )
                     ydl_opts["merge_output_format"] = "mp4"
                 else:
-                    ydl_opts["format"] = f"best[height<={h}][ext=mp4]/best[height<={h}]/best"
+                    ydl_opts["format"] = (
+                        f"best[vcodec^=avc1][height<={h}][ext=mp4]/"
+                        f"best[height<={h}][ext=mp4]/best[height<={h}]/best"
+                    )
             else:
                 if FFMPEG_PATH:
-                    ydl_opts["format"] = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
+                    ydl_opts["format"] = (
+                        "bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+                        "bestvideo[vcodec^=avc]+bestaudio[ext=m4a]/"
+                        "best[vcodec^=avc1][ext=mp4]/"
+                        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+                        "bestvideo+bestaudio/best[ext=mp4]/best"
+                    )
                     ydl_opts["merge_output_format"] = "mp4"
                 else:
-                    ydl_opts["format"] = "best[ext=mp4]/best"
+                    ydl_opts["format"] = "best[vcodec^=avc1][ext=mp4]/best[ext=mp4]/best"
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -965,6 +1109,12 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
             raise RuntimeError("រកមិនឃើញឯកសារដែលបានទាញយកទេ។")
 
         out_path = max(files, key=lambda p: p.stat().st_size)
+
+        # Ensure universal H.264/AAC/+faststart MP4 compatibility for iOS, Android, and Windows
+        if mode != "audio":
+            update_job(job_id, status="processing", progress=99.3)
+            out_path = ensure_universal_mp4(out_path, job_id)
+
         final_size = out_path.stat().st_size
         raw_title = (info.get("title") if isinstance(info, dict) else None) or out_path.stem
         display_name = sanitize_filename(f"{raw_title}{out_path.suffix}")
@@ -977,9 +1127,7 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
             except OSError:
                 display_name = out_path.name
 
-        content_type, _ = mimetypes.guess_type(out_path.name)
-        if not content_type:
-            content_type = "audio/mpeg" if out_path.suffix.lower() == ".mp3" else "application/octet-stream"
+        content_type = explicit_mime_type(out_path)
 
         update_job(
             job_id,
