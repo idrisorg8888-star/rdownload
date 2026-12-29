@@ -591,6 +591,7 @@
 
   function pollJob(jobId) {
     let failCount = 0;
+    let procStart = null;
     state.pollTimer = setInterval(async () => {
       try {
         const resp = await fetch(`/api/jobs/${jobId}`);
@@ -599,13 +600,14 @@
         }
         if (!resp.ok) {
           failCount += 1;
-          if (failCount < 10) return;
+          if (failCount < 15) return;
           throw new Error(`បាត់ការតភ្ជាប់ជាមួយការងារទាញយក (HTTP ${resp.status})។`);
         }
         failCount = 0;
         const job = await resp.json();
 
         if (job.status === "queued" || job.status === "downloading") {
+          procStart = null;
           const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
           el.progressStatus.textContent = "កំពុងទាញយក...";
           el.progressPct.textContent = pct > 0 ? `${pct.toFixed(0)}%` : "...";
@@ -626,10 +628,15 @@
           if (job.eta) parts.push(`នៅសល់ ${formatEta(job.eta)}`);
           el.progressDetail.textContent = parts.join(" · ") || "កំពុងទាញយកទិន្នន័យ...";
         } else if (job.status === "processing") {
+          if (!procStart) procStart = Date.now();
+          const elapsed = Math.floor((Date.now() - procStart) / 1000);
           el.progressStatus.textContent = "កំពុងរៀបចំឱ្យបើកបានគ្រប់ឧបករណ៍...";
-          el.progressPct.textContent = "99%";
+          el.progressPct.textContent = elapsed > 0 ? `99% · ${elapsed}s` : "99%";
           el.progressFill.className = "progress-fill indeterminate";
-          el.progressDetail.textContent = "កំពុងបម្លែង MP4 (H.264/AAC) សម្រាប់ iOS, Android, Windows...";
+          el.progressDetail.textContent =
+            elapsed >= 5
+              ? `កំពុងបម្លែង MP4 (H.264/AAC) លើ Server ឥតគិតថ្លៃ (${elapsed}s)...`
+              : "កំពុងបញ្ចូល / រៀបចំ MP4 (H.264/AAC)...";
         } else if (job.status === "completed") {
           stopPolling();
           state.activeJobId = null;
@@ -664,14 +671,14 @@
         }
       } catch (err) {
         failCount += 1;
-        if (failCount < 5 && err.name === "TypeError") return;
+        if (failCount < 15 && err.name === "TypeError") return;
         stopPolling();
         state.activeJobId = null;
         el.startDownloadBtn.disabled = false;
         el.progressWrap.hidden = true;
         showError(err.message || "មានបញ្ហាក្នុងការតាមដានស្ថានភាពទាញយក។");
       }
-    }, 1000);
+    }, 600);
   }
 
   el.cancelDownloadBtn.addEventListener("click", async () => {

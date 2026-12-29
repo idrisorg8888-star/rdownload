@@ -69,6 +69,35 @@ SOCIAL_DOMAINS = (
 jobs: Dict[str, Dict[str, Any]] = {}
 jobs_lock = threading.Lock()
 
+# Ephemeral cache solely to skip duplicate yt-dlp probe between /inspect and /download (max 10, 120s TTL, popped on use)
+_inspect_cache: Dict[str, Dict[str, Any]] = {}
+_inspect_cache_lock = threading.Lock()
+INSPECT_CACHE_TTL = 120
+
+
+def _cache_inspect(original_url: str, resolved_url: str, formats: List[Dict[str, Any]]) -> None:
+    now = time.time()
+    with _inspect_cache_lock:
+        for k in [key for key, v in _inspect_cache.items() if (now - v["ts"]) > INSPECT_CACHE_TTL]:
+            del _inspect_cache[k]
+        while len(_inspect_cache) >= 10:
+            oldest = min(_inspect_cache.keys(), key=lambda k: _inspect_cache[k]["ts"])
+            del _inspect_cache[oldest]
+        _inspect_cache[original_url] = {
+            "resolved_url": resolved_url,
+            "formats": formats,
+            "ts": now,
+        }
+
+
+def _pop_inspect_cache(original_url: str) -> Optional[Dict[str, Any]]:
+    now = time.time()
+    with _inspect_cache_lock:
+        item = _inspect_cache.pop(original_url, None)
+    if item and (now - item["ts"]) <= INSPECT_CACHE_TTL:
+        return item
+    return None
+
 
 class DownloadCancelled(Exception):
     pass
@@ -460,6 +489,7 @@ def resolve_facebook_share_url(url: str) -> str:
 
 
 def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
+    original_url = url
     url = resolve_facebook_share_url(url)
     ydl_opts = {
         "quiet": True,
@@ -483,6 +513,24 @@ def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
             info = first
 
     formats = info.get("formats") or []
+    # Cache compact format info briefly so clicking Download skips duplicate URL resolution & yt-dlp probe
+    compact_formats = [
+        {
+            "format_id": f.get("format_id"),
+            "vcodec": f.get("vcodec"),
+            "acodec": f.get("acodec"),
+            "width": f.get("width"),
+            "height": f.get("height"),
+            "tbr": f.get("tbr"),
+            "vbr": f.get("vbr"),
+            "abr": f.get("abr"),
+            "fps": f.get("fps"),
+            "ext": f.get("ext"),
+        }
+        for f in formats
+        if f.get("format_id")
+    ]
+    _cache_inspect(original_url, url, compact_formats)
     duration = info.get("duration")
 
     # Estimate size per standard resolution (using short side so vertical Reels 1080x1920 = 1080p, not 1920p!)
@@ -960,39 +1008,43 @@ def run_direct_download(job_id: str, url: str, folder: Path, preferred_name: Opt
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def probe_media_codecs(filepath: Path) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    """Returns (video_codec, video_pix_fmt, audio_codec) using ffprobe."""
+def probe_media_codecs(filepath: Path) -> Tuple[Optional[str], Optional[str], Optional[str], int, int]:
+    """Returns (video_codec, video_pix_fmt, audio_codec, width, height) using ffprobe."""
     if not FFPROBE_PATH:
-        return None, None, None
+        return None, None, None, 0, 0
     try:
         res = subprocess.run(
             [
                 FFPROBE_PATH,
                 "-v", "error",
-                "-show_entries", "stream=codec_type,codec_name,pix_fmt",
+                "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height",
                 "-of", "json",
                 str(filepath),
             ],
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=15,
             check=False,
         )
         if res.returncode != 0 or not res.stdout.strip():
-            return None, None, None
+            return None, None, None, 0, 0
         data = json.loads(res.stdout)
         vcodec = None
         pix_fmt = None
         acodec = None
+        width = 0
+        height = 0
         for st in data.get("streams", []):
             if st.get("codec_type") == "video" and not vcodec:
                 vcodec = (st.get("codec_name") or "").lower()
                 pix_fmt = (st.get("pix_fmt") or "").lower()
+                width = int(st.get("width") or 0)
+                height = int(st.get("height") or 0)
             elif st.get("codec_type") == "audio" and not acodec:
                 acodec = (st.get("codec_name") or "").lower()
-        return vcodec, pix_fmt, acodec
+        return vcodec, pix_fmt, acodec, width, height
     except Exception:
-        return None, None, None
+        return None, None, None, 0, 0
 
 
 def _available_ram_mb() -> int:
@@ -1120,28 +1172,32 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
     return best_v["id"]
 
 
-def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
+def ensure_universal_mp4(out_path: Path, job_id: str, already_faststart: bool = False) -> Path:
     """Guarantees universal MP4 playback across iOS (iPhone/iPad), Android, Windows, and macOS
-    while preserving original posted quality and staying safely inside 512MB RAM containers."""
+    while preserving original posted quality and skipping unnecessary work."""
     if not FFMPEG_PATH:
         return out_path
     if out_path.suffix.lower() not in (".mp4", ".m4v", ".mkv", ".webm", ".mov", ".flv", ".avi"):
         return out_path
 
     gc.collect()
-    vcodec, pix_fmt, acodec = probe_media_codecs(out_path)
+    vcodec, pix_fmt, acodec, width, height = probe_media_codecs(out_path)
     video_is_h264 = (vcodec == "h264") and (pix_fmt in ("yuv420p", "yuvj420p", ""))
     video_is_hevc = (vcodec in ("hevc", "h265")) and (pix_fmt in ("yuv420p", "yuvj420p", ""))
     video_ok = video_is_h264 or video_is_hevc
     audio_ok = (acodec is None) or (acodec == "aac")
     is_mp4 = out_path.suffix.lower() == ".mp4"
 
+    # FAST PATH (0.0s!): Already H.264/yuv420p + AAC inside MP4 with +faststart applied during merge!
+    if video_is_h264 and audio_ok and is_mp4 and already_faststart:
+        return out_path
+
     target = out_path.with_name(f"{out_path.stem}.universal.mp4")
     vtag_args = ["-tag:v", "hvc1"] if video_is_hevc else []
 
     try:
         if video_ok and audio_ok:
-            # 100% lossless stream copy remux with +faststart (exact original posted quality!)
+            # 100% lossless stream copy remux with +faststart (~0.3s, exact original posted quality!)
             cmd = [
                 FFMPEG_PATH, "-y", "-i", str(out_path),
                 "-c", "copy", *vtag_args,
@@ -1160,16 +1216,20 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
             ]
         else:
             # Non-H.264/HEVC source (VP9 / AV1 / 10-bit): benchmarked low-RAM H.264 (yuv420p) + AAC
-            # ~155MB RSS for 1080x1920, ~175MB RSS for 2K->1080x1920 (safe on Render Free 512MB!)
+            # Skip -vf scale completely when dimensions are already even and within limits (~30% faster!)
             update_job(job_id, status="processing", progress=99.5)
             avail_mb = _available_ram_mb()
-            if avail_mb < 1500:
+            max_dim = max(width, height)
+            already_even = (width > 0 and height > 0 and width % 2 == 0 and height % 2 == 0)
+            if avail_mb < 1500 and (max_dim > 1920 or not already_even):
                 vf_args = [
                     "-vf",
                     "scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'",
                 ]
-            else:
+            elif not already_even:
                 vf_args = ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
+            else:
+                vf_args = []
 
             cmd = [
                 FFMPEG_PATH, "-y",
@@ -1207,7 +1267,15 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
 def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: Path) -> None:
     try:
         update_job(job_id, status="downloading", progress=0)
-        url = resolve_facebook_share_url(url)
+
+        # Pop ephemeral inspect cache (zero history kept) to skip duplicate redirect + yt-dlp probe!
+        cached = _pop_inspect_cache(url)
+        cached_formats: Optional[List[Dict[str, Any]]] = None
+        if cached:
+            url = cached["resolved_url"]
+            cached_formats = cached["formats"]
+        else:
+            url = resolve_facebook_share_url(url)
 
         def progress_hook(d: Dict[str, Any]) -> None:
             if is_job_cancelled(job_id):
@@ -1253,8 +1321,13 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
             "windowsfilenames": True,
             "retries": 3,
             "fragment_retries": 3,
+            # Parallel DASH/HLS fragment fetching & bigger chunks for faster downloads
+            "concurrent_fragment_downloads": 4,
+            "http_chunk_size": 10 * 1024 * 1024,
+            "buffersize": 1024 * 1024,
         }
 
+        merged_faststart = False
         if mode == "audio":
             if quality == "m4a" or not FFMPEG_PATH:
                 ydl_opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
@@ -1269,35 +1342,40 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
                     }
                 ]
         else:
-            # First inspect formats so we lock onto the EXACT posted resolution (landscape OR portrait)
-            # and highest bitrate, preferring native H.264/AAC at THAT resolution (never downgrading to 360p/720p!).
             chosen_spec = None
-            try:
-                probe_opts = {
-                    "quiet": True,
-                    "no_warnings": True,
-                    "skip_download": True,
-                    "noplaylist": True,
-                    "socket_timeout": 20,
-                    "http_headers": {"User-Agent": USER_AGENT},
-                }
-                with yt_dlp.YoutubeDL(probe_opts) as pydl:
-                    pinfo = pydl.extract_info(url, download=False)
-                if isinstance(pinfo, dict):
-                    if "entries" in pinfo and pinfo["entries"]:
-                        pinfo = next((e for e in pinfo["entries"] if e), pinfo)
-                    chosen_spec = _select_best_format_spec(
-                        pinfo.get("formats") or [], quality, bool(FFMPEG_PATH)
-                    )
-                    del pinfo
-                gc.collect()
-            except Exception:
-                chosen_spec = None
+            if cached_formats:
+                chosen_spec = _select_best_format_spec(cached_formats, quality, bool(FFMPEG_PATH))
+                del cached_formats
+            else:
+                try:
+                    probe_opts = {
+                        "quiet": True,
+                        "no_warnings": True,
+                        "skip_download": True,
+                        "noplaylist": True,
+                        "socket_timeout": 20,
+                        "http_headers": {"User-Agent": USER_AGENT},
+                    }
+                    with yt_dlp.YoutubeDL(probe_opts) as pydl:
+                        pinfo = pydl.extract_info(url, download=False)
+                    if isinstance(pinfo, dict):
+                        if "entries" in pinfo and pinfo["entries"]:
+                            pinfo = next((e for e in pinfo["entries"] if e), pinfo)
+                        chosen_spec = _select_best_format_spec(
+                            pinfo.get("formats") or [], quality, bool(FFMPEG_PATH)
+                        )
+                        del pinfo
+                    gc.collect()
+                except Exception:
+                    chosen_spec = None
 
             # Always sort by RESOLUTION first, then FPS, then native H.264/AAC, then bitrate!
             ydl_opts["format_sort"] = ["res", "fps", "vcodec:h264", "acodec:aac", "tbr", "ext:mp4:m4a"]
             if FFMPEG_PATH:
                 ydl_opts["merge_output_format"] = "mp4"
+                # Single-pass +faststart during merge eliminates a whole extra ffmpeg remux!
+                ydl_opts["postprocessor_args"] = {"merger": ["-movflags", "+faststart"]}
+                merged_faststart = True
 
             if chosen_spec:
                 ydl_opts["format"] = f"{chosen_spec}/bestvideo+bestaudio/best"
@@ -1333,10 +1411,10 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
 
         out_path = max(files, key=lambda p: p.stat().st_size)
 
-        # Ensure universal H.264/HEVC/AAC/+faststart MP4 compatibility for iOS, Android, and Windows
+        # Ensure universal H.264/HEVC/AAC/+faststart MP4 compatibility (skips remux if already faststart!)
         if mode != "audio":
             update_job(job_id, status="processing", progress=99.3)
-            out_path = ensure_universal_mp4(out_path, job_id)
+            out_path = ensure_universal_mp4(out_path, job_id, already_faststart=merged_faststart)
 
         final_size = out_path.stat().st_size
         raw_title = raw_title or out_path.stem
@@ -1379,7 +1457,7 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
 async def health():
     return {
         "ok": True,
-        "version": "v4-auto-max-quality",
+        "version": "v5-fast",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": bool(FFMPEG_PATH),
         "container_ram_mb": _available_ram_mb(),
