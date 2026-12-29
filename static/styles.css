@@ -39,24 +39,29 @@
   --font-kh: "Noto Sans Khmer", "Noto Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Noto Sans", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --bg: hsl(40, 22%, 97%);
-  --bg-glow: hsla(212, 70%, 88%, 0.35);
-  --surface: hsl(0, 0%, 100%);
-  --surface-subtle: hsl(40, 18%, 94%);
-  --surface-hover: hsl(40, 15%, 92%);
+  --bg: #faf8f5;
+  --bg-glow: rgba(255, 138, 36, 0.12);
+  --surface: #ffffff;
+  --surface-subtle: #f4f1ec;
+  --surface-hover: #ede7de;
 
-  --border: hsl(40, 12%, 88%);
-  --border-strong: hsl(40, 10%, 78%);
+  --border: rgba(232, 101, 10, 0.28);
+  --border-strong: rgba(232, 101, 10, 0.65);
 
-  --ink: hsl(222, 18%, 13%);
-  --ink-secondary: hsl(220, 10%, 42%);
-  --ink-muted: hsl(220, 8%, 56%);
+  --ink: #171717;
+  --ink-secondary: #525252;
+  --ink-muted: #737373;
 
-  --accent: hsl(212, 82%, 44%);
-  --accent-hover: hsl(212, 86%, 38%);
+  --accent: #f0650a;
+  --accent-hover: #ff7a18;
+  --accent-bright: #ffb066;
   --accent-ink: #ffffff;
-  --accent-soft: hsl(212, 82%, 95%);
-  --accent-ring: hsla(212, 82%, 44%, 0.18);
+  --accent-soft: rgba(240, 101, 10, 0.11);
+  --accent-ring: rgba(240, 101, 10, 0.24);
+  --accent-glow: 0 4px 14px rgba(240, 101, 10, 0.26);
+  --accent-btn-bg: linear-gradient(135deg, #ff851b 0%, #e65100 100%);
+  --btn-border: rgba(240, 101, 10, 0.42);
+  --btn-border-hover: rgba(240, 101, 10, 0.85);
 
   --success: hsl(154, 62%, 34%);
   --success-soft: hsl(154, 54%, 93%);
@@ -64,9 +69,9 @@
   --danger-soft: hsl(4, 76%, 95%);
   --warning: hsl(34, 86%, 40%);
 
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.04);
-  --shadow-md: 0 8px 24px -8px rgba(17, 24, 39, 0.08), 0 2px 6px -2px rgba(17, 24, 39, 0.04);
-  --shadow-lg: 0 18px 42px -14px rgba(17, 24, 39, 0.12), 0 4px 12px -4px rgba(17, 24, 39, 0.05);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 10px 26px -10px rgba(0, 0, 0, 0.09), 0 2px 6px -2px rgba(240, 101, 10, 0.08);
+  --shadow-lg: 0 18px 42px -14px rgba(0, 0, 0, 0.12), 0 4px 14px -4px rgba(240, 101, 10, 0.12);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -79,33 +84,38 @@
 }
 
 [data-theme="dark"] {
-  --bg: hsl(220, 14%, 10%);
-  --bg-glow: hsla(212, 70%, 30%, 0.16);
-  --surface: hsl(220, 13%, 14%);
-  --surface-subtle: hsl(220, 12%, 18%);
-  --surface-hover: hsl(220, 12%, 22%);
+  --bg: #000000;
+  --bg-glow: rgba(255, 122, 24, 0.13);
+  --surface: #0a0a0a;
+  --surface-subtle: #121212;
+  --surface-hover: #1a1a1a;
 
-  --border: hsl(220, 10%, 22%);
-  --border-strong: hsl(220, 10%, 32%);
+  --border: rgba(255, 122, 24, 0.36);
+  --border-strong: rgba(255, 148, 56, 0.82);
 
-  --ink: hsl(40, 16%, 94%);
-  --ink-secondary: hsl(220, 10%, 72%);
-  --ink-muted: hsl(220, 8%, 54%);
+  --ink: #f8f8f8;
+  --ink-secondary: #b8b8b8;
+  --ink-muted: #828282;
 
-  --accent: hsl(212, 82%, 50%);
-  --accent-hover: hsl(212, 86%, 56%);
+  --accent: #ff7a18;
+  --accent-hover: #ff9438;
+  --accent-bright: #ffb870;
   --accent-ink: #ffffff;
-  --accent-soft: hsla(212, 82%, 54%, 0.16);
-  --accent-ring: hsla(212, 82%, 54%, 0.28);
+  --accent-soft: rgba(255, 122, 24, 0.15);
+  --accent-ring: rgba(255, 122, 24, 0.34);
+  --accent-glow: 0 0 20px rgba(255, 122, 24, 0.38), 0 2px 8px rgba(0, 0, 0, 0.65);
+  --accent-btn-bg: linear-gradient(135deg, #ff8a24 0%, #e65100 100%);
+  --btn-border: rgba(255, 122, 24, 0.56);
+  --btn-border-hover: #ff9c42;
 
   --success: hsl(154, 58%, 52%);
   --success-soft: hsla(154, 58%, 52%, 0.14);
-  --danger: hsl(4, 78%, 62%);
-  --danger-soft: hsla(4, 78%, 62%, 0.14);
+  --danger: hsl(4, 82%, 64%);
+  --danger-soft: hsla(4, 82%, 64%, 0.14);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow-md: 0 10px 28px -10px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.24);
-  --shadow-lg: 0 22px 48px -16px rgba(0, 0, 0, 0.6), 0 6px 16px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.6);
+  --shadow-md: 0 12px 30px -10px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 122, 24, 0.12);
+  --shadow-lg: 0 24px 52px -16px rgba(0, 0, 0, 0.95), 0 0 24px rgba(255, 122, 24, 0.08);
 }
 
 [hidden] {
@@ -184,38 +194,49 @@ button {
 }
 
 .brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #000000;
+  border: 1.5px solid var(--btn-border);
+  overflow: hidden;
   display: grid;
   place-items: center;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 0 12px rgba(255, 122, 24, 0.2);
   flex-shrink: 0;
-  transition: transform var(--transition);
+  transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .brand:hover .brand-mark {
   transform: translateY(-1px);
+  border-color: var(--btn-border-hover);
+  box-shadow: 0 0 16px rgba(255, 122, 24, 0.35);
 }
 
 .brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .brand-name {
-  font-size: 1rem;
+  font-size: 1.04rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .brand-tag {
-  font-size: 0.72rem;
-  color: var(--ink-muted);
-  font-weight: 500;
+  font-size: 0.68rem;
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.06em;
 }
 
 .header-actions {
@@ -232,19 +253,20 @@ button {
   height: 38px;
   padding: 0 12px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--btn-border);
   background: var(--surface);
-  color: var(--ink-secondary);
+  color: var(--ink);
   font-size: 0.85rem;
   font-weight: 500;
   box-shadow: var(--shadow-sm);
-  transition: background-color var(--transition), border-color var(--transition), color var(--transition), transform var(--transition);
+  transition: background-color var(--transition), border-color var(--transition), color var(--transition), transform var(--transition), box-shadow var(--transition);
 }
 
 .icon-btn:hover {
-  background: var(--surface-subtle);
-  border-color: var(--border-strong);
-  color: var(--ink);
+  background: var(--accent-soft);
+  border-color: var(--btn-border-hover);
+  color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-ring);
 }
 
 .icon-btn:active {
@@ -418,19 +440,20 @@ button {
   height: 38px;
   padding: 0 12px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--btn-border);
   background: var(--surface-subtle);
-  color: var(--ink-secondary);
+  color: var(--ink);
   font-size: 0.84rem;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color var(--transition), color var(--transition), border-color var(--transition), transform var(--transition);
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition), transform var(--transition), box-shadow var(--transition);
 }
 
 .tool-btn:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--btn-border-hover);
+  box-shadow: 0 0 10px var(--accent-ring);
 }
 
 .tool-btn:active {
@@ -466,21 +489,23 @@ button {
   justify-content: center;
   gap: 8px;
   height: 44px;
-  padding: 0 20px;
-  border: none;
+  padding: 0 22px;
+  border: 1.5px solid var(--accent-bright);
   border-radius: var(--radius-lg);
-  background: var(--accent);
+  background: var(--accent-btn-bg);
   color: var(--accent-ink);
   font-size: 0.92rem;
   font-weight: 600;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(17, 24, 39, 0.12);
-  transition: background-color var(--transition), transform var(--transition), opacity var(--transition);
+  box-shadow: var(--accent-glow);
+  transition: filter var(--transition), transform var(--transition), opacity var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  filter: brightness(1.08);
+  border-color: #ffd099;
   transform: translateY(-1px);
+  box-shadow: 0 0 24px rgba(255, 122, 24, 0.5), 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -499,18 +524,20 @@ button {
   gap: 7px;
   height: 40px;
   padding: 0 16px;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--btn-border);
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.88rem;
   font-weight: 500;
-  transition: background-color var(--transition), border-color var(--transition);
+  transition: background-color var(--transition), border-color var(--transition), color var(--transition), box-shadow var(--transition);
 }
 
 .btn-secondary:hover {
-  background: var(--surface-subtle);
-  border-color: var(--border-strong);
+  background: var(--accent-soft);
+  border-color: var(--btn-border-hover);
+  color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-ring);
 }
 
 .btn-danger-ghost {
@@ -552,7 +579,7 @@ button {
 .mode-pills {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -560,11 +587,12 @@ button {
 .mode-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 15px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--btn-border);
   background: var(--surface);
   color: var(--ink-secondary);
   font-size: 0.84rem;
@@ -573,8 +601,9 @@ button {
 }
 
 .mode-pill:hover {
-  border-color: var(--border-strong);
+  border-color: var(--btn-border-hover);
   color: var(--ink);
+  box-shadow: 0 0 10px var(--accent-ring);
 }
 
 .mode-pill.active {
@@ -582,6 +611,7 @@ button {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
+  box-shadow: 0 0 14px var(--accent-ring);
 }
 
 .platforms-hint {
@@ -1327,8 +1357,14 @@ button {
     padding: 14px 16px;
   }
 
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
   .brand-tag {
-    display: none;
+    font-size: 0.62rem;
   }
 
   .workspace {
@@ -1360,6 +1396,25 @@ button {
   .url-bar-tools .btn-primary {
     flex: 1;
     height: 40px;
+  }
+
+  .mode-pills {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mode-pill {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+
+  .platforms-hint {
+    font-size: 0.74rem;
+    line-height: 1.75;
   }
 
   .result-media {

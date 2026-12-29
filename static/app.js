@@ -2,7 +2,7 @@
   "use strict";
 
   const HISTORY_KEY = "rdownload_history_v1";
-  const THEME_KEY = "rdownload_theme_v1";
+  const THEME_KEY = "rdownload_theme_v2";
   const MAX_HISTORY = 40;
 
   const state = {
@@ -165,6 +165,8 @@
       el.themeIconMoon.setAttribute("hidden", "");
       el.themeIconSun.removeAttribute("hidden");
     }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", dark ? "#000000" : "#faf8f5");
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch (_) {}
@@ -177,10 +179,8 @@
     } catch (_) {}
     if (saved === "light" || saved === "dark") {
       applyTheme(saved);
-    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      applyTheme("dark");
     } else {
-      applyTheme("light");
+      applyTheme("dark");
     }
   }
 
