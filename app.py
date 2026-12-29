@@ -982,8 +982,125 @@ def probe_media_codecs(filepath: Path) -> Tuple[Optional[str], Optional[str], Op
         return None, None, None
 
 
+def _available_ram_mb() -> int:
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as fp:
+            for line in fp:
+                if line.startswith("MemAvailable:"):
+                    kb = int(line.split()[1])
+                    return kb // 1024
+    except Exception:
+        pass
+    return 512
+
+
+def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ffmpeg: bool) -> Optional[str]:
+    """Selects the exact requested resolution (or highest posted resolution for 'best'),
+    preferring native H.264 (avc1) + highest bitrate to preserve 100% original posted quality."""
+    if not formats:
+        return None
+
+    video_only = []
+    progressive = []
+    audio_only = []
+
+    for f in formats:
+        fid = f.get("format_id")
+        if not fid:
+            continue
+        vc = (f.get("vcodec") or "").lower()
+        ac = (f.get("acodec") or "").lower()
+        has_v = bool(vc and vc != "none")
+        has_a = bool(ac and ac != "none")
+        w = int(f.get("width") or 0)
+        h = int(f.get("height") or 0)
+        short_side = min(w, h) if (w and h) else (h or w)
+        tbr = float(f.get("tbr") or f.get("vbr") or 0)
+        abr = float(f.get("abr") or f.get("tbr") or 0)
+        fps = float(f.get("fps") or 0)
+        ext = (f.get("ext") or "").lower()
+        is_h264 = vc.startswith(("avc1", "avc", "h264"))
+        is_aac = ac.startswith(("mp4a", "aac"))
+
+        entry = {
+            "id": str(fid),
+            "short": short_side,
+            "tbr": tbr,
+            "abr": abr,
+            "fps": fps,
+            "ext": ext,
+            "h264": is_h264,
+            "aac": is_aac,
+            "has_a": has_a,
+        }
+        if has_v and has_a:
+            progressive.append(entry)
+        elif has_v:
+            video_only.append(entry)
+        elif has_a:
+            audio_only.append(entry)
+
+    all_video = (video_only + progressive) if has_ffmpeg else (progressive or video_only)
+    valid_video = [v for v in all_video if v["short"] >= 144]
+    if not valid_video:
+        return None
+
+    if quality.isdigit():
+        target = int(quality)
+        # Prefer exact tier match (within ±40px); otherwise closest tier <= target; else closest overall
+        exact = [v for v in valid_video if abs(v["short"] - target) <= 40]
+        if exact:
+            pool = exact
+        else:
+            below = [v for v in valid_video if v["short"] <= target]
+            if below:
+                max_b = max(v["short"] for v in below)
+                pool = [v for v in below if abs(v["short"] - max_b) <= 40]
+            else:
+                min_s = min(v["short"] for v in valid_video)
+                pool = [v for v in valid_video if abs(v["short"] - min_s) <= 40]
+    else:
+        # Highest posted original resolution!
+        max_s = max(v["short"] for v in valid_video)
+        pool = [v for v in valid_video if abs(v["short"] - max_s) <= 40]
+
+    # Within the exact chosen resolution: prefer H.264 (zero-loss remux) -> highest bitrate -> mp4
+    pool.sort(
+        key=lambda v: (
+            1 if v["h264"] else 0,
+            round(v["fps"], 1),
+            v["tbr"],
+            1 if v["ext"] == "mp4" else 0,
+            1 if v["has_a"] else 0,
+        ),
+        reverse=True,
+    )
+    best_v = pool[0]
+
+    # If it's already a progressive stream with audio and no higher-quality audio-only exists, use directly
+    if best_v["has_a"] and not has_ffmpeg:
+        return best_v["id"]
+
+    if not best_v["has_a"] and has_ffmpeg and audio_only:
+        audio_only.sort(
+            key=lambda a: (
+                1 if a["aac"] else 0,
+                1 if a["ext"] in ("m4a", "mp4") else 0,
+                a["abr"],
+            ),
+            reverse=True,
+        )
+        return f"{best_v['id']}+{audio_only[0]['id']}"
+
+    if best_v["has_a"]:
+        return best_v["id"]
+
+    return best_v["id"]
+
+
 def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
-    """Guarantees universal MP4 playback across iOS (iPhone/iPad), Android, Windows, and macOS.
+    """Guarantees universal MP4 playback across iOS (iPhone/iPad), Android, Windows, and macOS
+    while preserving full original posted quality whenever possible.
     Target: H.264 (yuv420p) video + AAC audio + faststart moov atom."""
     if not FFMPEG_PATH:
         return out_path
@@ -999,7 +1116,7 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
 
     try:
         if video_ok and audio_ok:
-            # Super-fast stream copy remux with +faststart (no quality loss)
+            # 100% lossless stream copy remux with +faststart (exact original posted quality!)
             cmd = [
                 FFMPEG_PATH, "-y", "-i", str(out_path),
                 "-c", "copy",
@@ -1007,37 +1124,44 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
                 str(target),
             ]
         elif video_ok and not audio_ok:
-            # Copy H.264 video, convert audio (e.g. Opus/Vorbis) to AAC for iOS/Windows
+            # 100% lossless video copy; convert only audio (e.g. Opus/Vorbis) to high-quality AAC 192k
             update_job(job_id, status="processing", progress=99.4)
             cmd = [
                 FFMPEG_PATH, "-y", "-i", str(out_path),
                 "-c:v", "copy",
-                "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                "-c:a", "aac", "-b:a", "192k", "-ac", "2",
                 "-movflags", "+faststart",
                 str(target),
             ]
         else:
-            # Low-memory H.264 (yuv420p) + AAC transcode safe for 512 MB RAM containers (e.g. Render Free)
-            # Cap longest side at 1280px only if larger (prevents 4K OOM kill while keeping crisp HD)
+            # Non-H.264 source (AV1 / VP9 / 10-bit HEVC): preserve FULL original resolution up to 1080p
+            # (never downscale 1080p->720p!), only cap >1920px long side if server RAM < 1500 MB.
             update_job(job_id, status="processing", progress=99.5)
-            scale_filter = (
-                "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'"
-            )
+            avail_mb = _available_ram_mb()
+            vf_args: List[str] = []
+            if avail_mb < 1500:
+                vf_args = [
+                    "-vf",
+                    "scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'",
+                ]
+            else:
+                vf_args = ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
+
             cmd = [
                 FFMPEG_PATH, "-y",
                 "-threads", "1",
                 "-i", str(out_path),
-                "-vf", scale_filter,
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
-                "-x264-params", "rc-lookahead=10:sync-lookahead=0:bframes=0",
-                "-pix_fmt", "yuv420p", "-profile:v", "main", "-level", "4.0",
-                "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                *vf_args,
+                "-c:v", "libx264", "-preset", "superfast", "-crf", "19",
+                "-x264-params", "rc-lookahead=8:sync-lookahead=0:bframes=0",
+                "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1",
+                "-c:a", "aac", "-b:a", "192k", "-ac", "2",
                 "-max_muxing_queue_size", "1024",
                 "-movflags", "+faststart",
                 str(target),
             ]
 
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
         if res.returncode == 0 and target.exists() and target.stat().st_size > 0:
             final_mp4 = out_path.with_suffix(".mp4")
             try:
@@ -1121,42 +1245,48 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
                     }
                 ]
         else:
-            # Always prefer H.264 (avc1) + AAC (mp4a) for universal iOS / Android / Windows playback
-            ydl_opts["format_sort"] = ["vcodec:h264", "acodec:aac", "res", "ext:mp4:m4a"]
-            if quality.isdigit():
+            # First inspect formats so we lock onto the EXACT posted resolution (landscape OR portrait)
+            # and highest bitrate, preferring native H.264/AAC at THAT resolution (never downgrading to 360p/720p!).
+            chosen_spec = None
+            try:
+                probe_opts = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "noplaylist": True,
+                    "socket_timeout": 20,
+                    "http_headers": {"User-Agent": USER_AGENT},
+                }
+                with yt_dlp.YoutubeDL(probe_opts) as pydl:
+                    pinfo = pydl.extract_info(url, download=False)
+                if isinstance(pinfo, dict):
+                    if "entries" in pinfo and pinfo["entries"]:
+                        pinfo = next((e for e in pinfo["entries"] if e), pinfo)
+                    chosen_spec = _select_best_format_spec(
+                        pinfo.get("formats") or [], quality, bool(FFMPEG_PATH)
+                    )
+            except Exception:
+                chosen_spec = None
+
+            # Always sort by RESOLUTION first, then FPS, then native H.264/AAC, then bitrate!
+            ydl_opts["format_sort"] = ["res", "fps", "vcodec:h264", "acodec:aac", "tbr", "ext:mp4:m4a"]
+            if FFMPEG_PATH:
+                ydl_opts["merge_output_format"] = "mp4"
+
+            if chosen_spec:
+                ydl_opts["format"] = f"{chosen_spec}/bestvideo+bestaudio/best"
+            elif quality.isdigit():
                 h = int(quality)
                 if FFMPEG_PATH:
                     ydl_opts["format"] = (
-                        f"bestvideo[vcodec^=avc1][height<={h}]+bestaudio[acodec^=mp4a]/"
-                        f"bestvideo[vcodec^=avc1][width<={h}]+bestaudio[acodec^=mp4a]/"
-                        f"bestvideo[vcodec^=avc][height<={h}]+bestaudio[ext=m4a]/"
-                        f"bestvideo[vcodec^=avc][width<={h}]+bestaudio[ext=m4a]/"
-                        f"best[vcodec^=avc1][height<={h}][ext=mp4]/"
-                        f"best[vcodec^=avc1][width<={h}][ext=mp4]/"
-                        f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/"
-                        f"bestvideo[width<={h}][ext=mp4]+bestaudio[ext=m4a]/"
                         f"bestvideo[height<={h}]+bestaudio/"
-                        f"best[height<={h}][ext=mp4]/best[width<={h}][ext=mp4]/best"
+                        f"bestvideo[width<={h}]+bestaudio/"
+                        f"best[height<={h}]/best[width<={h}]/best"
                     )
-                    ydl_opts["merge_output_format"] = "mp4"
                 else:
-                    ydl_opts["format"] = (
-                        f"best[vcodec^=avc1][height<={h}][ext=mp4]/"
-                        f"best[vcodec^=avc1][width<={h}][ext=mp4]/"
-                        f"best[height<={h}][ext=mp4]/best[width<={h}][ext=mp4]/best"
-                    )
+                    ydl_opts["format"] = f"best[height<={h}][ext=mp4]/best[width<={h}][ext=mp4]/best"
             else:
-                if FFMPEG_PATH:
-                    ydl_opts["format"] = (
-                        "bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
-                        "bestvideo[vcodec^=avc]+bestaudio[ext=m4a]/"
-                        "best[vcodec^=avc1][ext=mp4]/"
-                        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
-                        "bestvideo+bestaudio/best[ext=mp4]/best"
-                    )
-                    ydl_opts["merge_output_format"] = "mp4"
-                else:
-                    ydl_opts["format"] = "best[vcodec^=avc1][ext=mp4]/best[ext=mp4]/best"
+                ydl_opts["format"] = "bestvideo+bestaudio/best" if FFMPEG_PATH else "best[ext=mp4]/best"
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)

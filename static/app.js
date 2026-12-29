@@ -471,18 +471,10 @@
       return;
     }
 
-    // Default to native H.264 (720p/1080p) for fastest cross-device playback without heavy server transcoding
+    // Default to the highest posted original resolution (list[0] is sorted highest -> lowest)
     let defaultChoice = list[0];
-    if (!isAudio) {
-      const preferred =
-        list.find((f) => f.id === "720" && f.note) ||
-        list.find((f) => f.id === "1080" && f.note) ||
-        list.find((f) => f.note) ||
-        list.find((f) => f.id === "720") ||
-        list.find((f) => f.id === "1080");
-      if (preferred) defaultChoice = preferred;
-    } else {
-      const preferred = list.find((f) => f.id === "192");
+    if (isAudio) {
+      const preferred = list.find((f) => f.id === "320") || list.find((f) => f.id === "192");
       if (preferred) defaultChoice = preferred;
     }
     state.selectedQuality = defaultChoice.id;
