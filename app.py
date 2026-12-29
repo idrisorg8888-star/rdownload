@@ -429,7 +429,37 @@ def probe_direct_url(url: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def resolve_facebook_share_url(url: str) -> str:
+    """Resolves Facebook /share/r/... and /share/v/... redirect URLs safely."""
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    path = urllib.parse.urlparse(url).path.lower()
+    if ("facebook.com" in host or "fb.watch" in host) and ("/share/" in path or "fb.watch" in host):
+        try:
+            with httpx.Client(
+                follow_redirects=False,
+                timeout=10.0,
+                headers={"User-Agent": USER_AGENT},
+            ) as client:
+                current = url
+                for _ in range(5):
+                    validate_public_url(current)
+                    r = client.get(current, follow_redirects=False)
+                    if r.status_code in (301, 302, 303, 307, 308):
+                        loc = r.headers.get("location")
+                        if not loc:
+                            break
+                        current = urllib.parse.urljoin(current, loc)
+                        continue
+                    break
+                if current != url and "login" not in current.lower():
+                    return current
+        except Exception:
+            pass
+    return url
+
+
 def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
+    url = resolve_facebook_share_url(url)
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
@@ -454,8 +484,8 @@ def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
     formats = info.get("formats") or []
     duration = info.get("duration")
 
-    # Estimate size per height
-    height_sizes: Dict[int, int] = {}
+    # Estimate size per standard resolution (using short side so vertical Reels 1080x1920 = 1080p, not 1920p!)
+    res_info: Dict[int, Dict[str, Any]] = {}
     best_audio_bytes = 0
 
     for f in formats:
@@ -467,14 +497,18 @@ def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
                 best_audio_bytes = int(fsize)
 
     for f in formats:
-        vcodec = f.get("vcodec")
+        vcodec = (f.get("vcodec") or "").lower()
         height = f.get("height")
+        width = f.get("width")
         if not vcodec or vcodec == "none" or not height:
             continue
-        height = int(height)
-        if height < 144:
+        h_int = int(height)
+        w_int = int(width) if width else h_int
+        short_side = min(h_int, w_int)
+        if short_side < 144:
             continue
-        # Normalize slightly unusual heights (e.g. TikTok vertical 1024x576 -> 576p)
+        # Snap close values to standard video tiers (e.g. 1072 -> 1080, 718 -> 720)
+        is_h264 = vcodec.startswith(("avc1", "avc", "h264"))
         fsize = f.get("filesize") or f.get("filesize_approx") or 0
         acodec = f.get("acodec")
         total_est = int(fsize)
@@ -482,37 +516,52 @@ def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
             total_est += best_audio_bytes
         if not total_est and duration and f.get("tbr"):
             total_est = int((float(f["tbr"]) * 1000 / 8) * float(duration))
-        if height not in height_sizes or (total_est and total_est > height_sizes[height]):
-            height_sizes[height] = total_est
 
-    target_buckets = [2160, 1440, 1080, 720, 480, 360]
-    available_heights = sorted(height_sizes.keys(), reverse=True)
+        prev = res_info.get(short_side)
+        if prev is None:
+            res_info[short_side] = {"size": total_est, "h264": is_h264}
+        else:
+            if is_h264 and not prev["h264"]:
+                res_info[short_side] = {"size": total_est or prev["size"], "h264": True}
+            elif is_h264 == prev["h264"] and total_est and total_est > prev["size"]:
+                res_info[short_side]["size"] = total_est
+
+    target_buckets = [1080, 720, 480, 360]
+    available_res = sorted(res_info.keys(), reverse=True)
     video_formats: List[Dict[str, Any]] = []
 
-    if available_heights:
+    if available_res:
         seen = set()
-        # Add actual heights matching standard buckets or top unique heights
-        for h in available_heights:
-            bucket = h
-            if h >= 1900:
-                label = "4K (2160p)" if h >= 2100 else f"{h}p"
-            elif h >= 1300:
-                label = "2K (1440p)" if h >= 1400 else f"{h}p"
+        for r in available_res:
+            if any(abs(r - s) <= 24 for s in seen):
+                continue
+            # Snap label nicely to standard name when close
+            if abs(r - 2160) <= 40:
+                label, rid = "4K (2160p)", "2160"
+            elif abs(r - 1440) <= 40:
+                label, rid = "2K (1440p)", "1440"
+            elif abs(r - 1080) <= 30:
+                label, rid = "1080p HD", "1080"
+            elif abs(r - 720) <= 30:
+                label, rid = "720p HD", "720"
+            elif abs(r - 480) <= 30:
+                label, rid = "480p", "480"
+            elif abs(r - 360) <= 30:
+                label, rid = "360p", "360"
             else:
-                label = f"{h}p"
-            # Keep standard buckets and avoid spamming duplicate close heights
-            if any(abs(h - s) <= 20 for s in seen):
+                label, rid = f"{r}p", str(r)
+
+            if len(video_formats) >= 4 and int(rid) not in target_buckets:
                 continue
-            if len(video_formats) >= 5 and h not in target_buckets:
-                continue
-            seen.add(bucket)
-            size_est = height_sizes.get(h) or None
+            seen.add(r)
+            meta = res_info[r]
             video_formats.append({
-                "id": str(h),
+                "id": rid,
                 "label": label,
-                "height": h,
+                "height": r,
                 "ext": "mp4",
-                "size_label": format_bytes(size_est) if size_est else None,
+                "size_label": format_bytes(meta["size"]) if meta["size"] else None,
+                "note": "លឿន" if meta["h264"] else None,
             })
 
     if not video_formats:
@@ -968,13 +1017,22 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
                 str(target),
             ]
         else:
-            # Transcode AV1 / VP9 / 10-bit HEVC to universal H.264 (yuv420p) + AAC
+            # Low-memory H.264 (yuv420p) + AAC transcode safe for 512 MB RAM containers (e.g. Render Free)
+            # Cap longest side at 1280px only if larger (prevents 4K OOM kill while keeping crisp HD)
             update_job(job_id, status="processing", progress=99.5)
+            scale_filter = (
+                "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'"
+            )
             cmd = [
-                FFMPEG_PATH, "-y", "-i", str(out_path),
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1",
+                FFMPEG_PATH, "-y",
+                "-threads", "1",
+                "-i", str(out_path),
+                "-vf", scale_filter,
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+                "-x264-params", "rc-lookahead=10:sync-lookahead=0:bframes=0",
+                "-pix_fmt", "yuv420p", "-profile:v", "main", "-level", "4.0",
                 "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                "-max_muxing_queue_size", "1024",
                 "-movflags", "+faststart",
                 str(target),
             ]
@@ -1001,6 +1059,7 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
 def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: Path) -> None:
     try:
         update_job(job_id, status="downloading", progress=0)
+        url = resolve_facebook_share_url(url)
 
         def progress_hook(d: Dict[str, Any]) -> None:
             if is_job_cancelled(job_id):
@@ -1069,17 +1128,22 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
                 if FFMPEG_PATH:
                     ydl_opts["format"] = (
                         f"bestvideo[vcodec^=avc1][height<={h}]+bestaudio[acodec^=mp4a]/"
+                        f"bestvideo[vcodec^=avc1][width<={h}]+bestaudio[acodec^=mp4a]/"
                         f"bestvideo[vcodec^=avc][height<={h}]+bestaudio[ext=m4a]/"
+                        f"bestvideo[vcodec^=avc][width<={h}]+bestaudio[ext=m4a]/"
                         f"best[vcodec^=avc1][height<={h}][ext=mp4]/"
+                        f"best[vcodec^=avc1][width<={h}][ext=mp4]/"
                         f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/"
+                        f"bestvideo[width<={h}][ext=mp4]+bestaudio[ext=m4a]/"
                         f"bestvideo[height<={h}]+bestaudio/"
-                        f"best[height<={h}][ext=mp4]/best[height<={h}]/best"
+                        f"best[height<={h}][ext=mp4]/best[width<={h}][ext=mp4]/best"
                     )
                     ydl_opts["merge_output_format"] = "mp4"
                 else:
                     ydl_opts["format"] = (
                         f"best[vcodec^=avc1][height<={h}][ext=mp4]/"
-                        f"best[height<={h}][ext=mp4]/best[height<={h}]/best"
+                        f"best[vcodec^=avc1][width<={h}][ext=mp4]/"
+                        f"best[height<={h}][ext=mp4]/best[width<={h}][ext=mp4]/best"
                     )
             else:
                 if FFMPEG_PATH:

@@ -471,10 +471,15 @@
       return;
     }
 
-    // Default to 1080p/720p or first available format
+    // Default to native H.264 (720p/1080p) for fastest cross-device playback without heavy server transcoding
     let defaultChoice = list[0];
     if (!isAudio) {
-      const preferred = list.find((f) => f.id === "1080") || list.find((f) => f.id === "720");
+      const preferred =
+        list.find((f) => f.id === "720" && f.note) ||
+        list.find((f) => f.id === "1080" && f.note) ||
+        list.find((f) => f.note) ||
+        list.find((f) => f.id === "720") ||
+        list.find((f) => f.id === "1080");
       if (preferred) defaultChoice = preferred;
     } else {
       const preferred = list.find((f) => f.id === "192");
@@ -582,13 +587,20 @@
     }
   });
 
-  function pollJob(jobId, inspectedSnapshot, dlMode, dlQuality) {
+  function pollJob(jobId) {
+    let failCount = 0;
     state.pollTimer = setInterval(async () => {
       try {
         const resp = await fetch(`/api/jobs/${jobId}`);
+        if (resp.status === 404) {
+          throw new Error("Server បានចាប់ផ្តើមឡើងវិញបណ្តោះអាសន្ន។ សូមសាកជ្រើស 720p HD ឬ 1080p HD ម្តងទៀត។");
+        }
         if (!resp.ok) {
+          failCount += 1;
+          if (failCount < 5) return;
           throw new Error("បាត់ការតភ្ជាប់ជាមួយការងារទាញយក។");
         }
+        failCount = 0;
         const job = await resp.json();
 
         if (job.status === "queued" || job.status === "downloading") {
@@ -612,10 +624,10 @@
           if (job.eta) parts.push(`នៅសល់ ${formatEta(job.eta)}`);
           el.progressDetail.textContent = parts.join(" · ") || "កំពុងទាញយកទិន្នន័យ...";
         } else if (job.status === "processing") {
-          el.progressStatus.textContent = "កំពុងបញ្ចូល / បម្លែងឯកសារ...";
+          el.progressStatus.textContent = "កំពុងរៀបចំឱ្យបើកបានគ្រប់ឧបករណ៍...";
           el.progressPct.textContent = "99%";
           el.progressFill.className = "progress-fill indeterminate";
-          el.progressDetail.textContent = "ជិតរួចរាល់ហើយ សូមរង់ចាំបន្តិច...";
+          el.progressDetail.textContent = "កំពុងបម្លែង MP4 (H.264/AAC) សម្រាប់ iOS, Android, Windows...";
         } else if (job.status === "completed") {
           stopPolling();
           state.activeJobId = null;
@@ -649,13 +661,15 @@
           showError(job.error || "ការទាញយកបានបរាជ័យ។", job.raw_error || "");
         }
       } catch (err) {
+        failCount += 1;
+        if (failCount < 5 && err.name === "TypeError") return;
         stopPolling();
         state.activeJobId = null;
         el.startDownloadBtn.disabled = false;
         el.progressWrap.hidden = true;
         showError(err.message || "មានបញ្ហាក្នុងការតាមដានស្ថានភាពទាញយក។");
       }
-    }, 650);
+    }, 1000);
   }
 
   el.cancelDownloadBtn.addEventListener("click", async () => {
