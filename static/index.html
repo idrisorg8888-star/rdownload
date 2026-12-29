@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RDownload — កម្មវិធីដោនឡូដលីងផ្ទាល់ខ្លួន គ្មានពាណិជ្ជកម្ម</title>
+  <meta name="description" content="កម្មវិធីវេបផ្ទាល់ខ្លួនសម្រាប់បិទភ្ជាប់លីង ទាញយកវីដេអូ សំឡេង និងឯកសារផ្ទាល់ ដោយគ្មានពាណិជ្ជកម្ម និងគ្មានការតាមដាន។" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%231470d6'/%3E%3Cpath d='M18 10v11m0 0-4.5-4.5M18 21l4.5-4.5M11 25h14' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" id="brandHome">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 4v11" />
+          <path d="m7.5 11 4.5 4.5 4.5-4.5" />
+          <path d="M5 19h14" />
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">RDownload</span>
+        <span class="brand-tag">ប្រើផ្ទាល់ខ្លួន</span>
+      </span>
+    </a>
+
+    <div class="header-actions">
+      <button type="button" class="icon-btn has-badge" id="historyToggleBtn" aria-label="ប្រវត្តិទាញយក" aria-controls="historyDrawer" aria-expanded="false">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+        <span class="icon-btn-label">ប្រវត្តិ</span>
+        <span class="count-badge" id="historyCount" hidden>0</span>
+      </button>
+
+      <button type="button" class="icon-btn icon-btn-square" id="themeToggleBtn" aria-label="ប្តូរផ្ទៃពន្លឺ ឬងងឹត" title="ប្តូរផ្ទៃពន្លឺ / ងងឹត">
+        <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+        <svg id="themeIconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="hero">
+      <h1 class="hero-title">ទាញយកគ្រប់លីង ដោយគ្មានពាណិជ្ជកម្ម</h1>
+      <p class="hero-subtitle">គ្រាន់តែបិទភ្ជាប់លីងវីដេអូ រូបភាពកម្រិតច្បាស់ សំឡេង ឬឯកសារផ្ទាល់ រួចទាញយកបានភ្លាមៗ — ស្អាត លឿន និងប្រើផ្ទាល់ខ្លួន។</p>
+    </section>
+
+    <div class="view-tabs" role="tablist" aria-label="ជម្រើសរបៀបទាញយក">
+      <button type="button" class="view-tab active" role="tab" id="tabSingle" aria-selected="true" aria-controls="panelSingle">
+        លីងតែមួយ
+      </button>
+      <button type="button" class="view-tab" role="tab" id="tabBatch" aria-selected="false" aria-controls="panelBatch">
+        លីងច្រើន
+      </button>
+    </div>
+
+    <!-- Single Link Panel -->
+    <section class="panel" id="panelSingle" role="tabpanel" aria-labelledby="tabSingle">
+      <form class="url-form" id="inspectForm" novalidate>
+        <div class="url-bar">
+          <span class="url-bar-icon" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+          </span>
+
+          <label for="urlInput" class="sr-only">បិទភ្ជាប់លីងនៅទីនេះ</label>
+          <input
+            type="url"
+            id="urlInput"
+            class="url-input"
+            placeholder="បិទភ្ជាប់លីង Pinterest, TikTok, Facebook, YouTube..."
+            autocomplete="off"
+            spellcheck="false"
+            inputmode="url"
+          />
+
+          <button type="button" class="clear-btn" id="clearUrlBtn" aria-label="សម្អាតលីង" title="សម្អាត" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+
+          <div class="url-bar-tools">
+            <button type="button" class="tool-btn" id="pasteBtn" title="បិទភ្ជាប់ពី Clipboard">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+              </svg>
+              <span>Paste</span>
+            </button>
+
+            <button type="submit" class="btn-primary" id="inspectBtn">
+              <span class="btn-text">ពិនិត្យលីង</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mode-row">
+          <div class="mode-pills" role="group" aria-label="ប្រភេទឯកសារ">
+            <button type="button" class="mode-pill active" data-mode="video" id="modeVideoBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="14" x="3" y="5" rx="2" />
+                <path d="m10 9 5 3-5 3z" />
+              </svg>
+              <span>វីដេអូ (MP4)</span>
+            </button>
+            <button type="button" class="mode-pill" data-mode="image" id="modeImageBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <circle cx="9" cy="9" r="2" />
+                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+              </svg>
+              <span>រូបភាព (HD)</span>
+            </button>
+            <button type="button" class="mode-pill" data-mode="audio" id="modeAudioBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+              <span>សំឡេង (MP3)</span>
+            </button>
+            <button type="button" class="mode-pill" data-mode="direct" id="modeDirectBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+              </svg>
+              <span>លីងឯកសារ</span>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <p class="platforms-hint">
+        Pinterest<span>·</span>TikTok<span>·</span>Facebook<span>·</span>YouTube<span>·</span>Instagram<span>·</span>X<span>·</span>PDF / ZIP
+      </p>
+
+      <!-- Error Alert -->
+      <div class="alert-box" id="errorBox" role="alert" hidden>
+        <span class="alert-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 8v4M12 16h.01" />
+          </svg>
+        </span>
+        <div class="alert-content">
+          <p class="alert-message" id="errorMessage"></p>
+          <p class="alert-detail" id="errorDetail" hidden></p>
+          <div class="alert-actions">
+            <button type="button" class="mini-btn" id="retryBtn">សាកល្បងម្តងទៀត</button>
+            <button type="button" class="mini-btn" id="tryDirectBtn" hidden>សាកជា «លីងឯកសារផ្ទាល់»</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Media / File Preview Card -->
+      <article class="result-card" id="resultCard" hidden>
+        <div class="result-media" id="resultMedia">
+          <div class="thumb-wrap" id="thumbWrap">
+            <img class="thumb-img" id="thumbImg" alt="" hidden />
+            <span class="duration-badge" id="durationBadge" hidden></span>
+            <svg id="fileFallbackIcon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" hidden>
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <path d="M14 2v6h6" />
+              <path d="M12 18v-6M9 15l3 3 3-3" />
+            </svg>
+          </div>
+
+          <div class="media-meta">
+            <span class="platform-chip" id="platformChip"></span>
+            <h2 class="media-title" id="mediaTitle"></h2>
+            <p class="media-sub" id="mediaSub"></p>
+          </div>
+        </div>
+
+        <div class="result-body">
+          <div id="formatSection">
+            <span class="section-label" id="formatSectionLabel">ជ្រើសរើសគុណភាព</span>
+            <div class="format-grid" id="formatGrid"></div>
+          </div>
+
+          <div class="download-bar">
+            <button type="button" class="btn-primary download-main-btn" id="startDownloadBtn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v11" />
+                <path d="m7.5 11 4.5 4.5 4.5-4.5" />
+                <path d="M5 19h14" />
+              </svg>
+              <span>ទាញយកឥឡូវនេះ</span>
+            </button>
+          </div>
+
+          <div class="progress-wrap" id="progressWrap" hidden>
+            <div class="progress-top">
+              <span class="progress-status" id="progressStatus">កំពុងចាប់ផ្តើម...</span>
+              <span class="progress-pct" id="progressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-meta">
+              <span id="progressDetail">កំពុងរៀបចំ...</span>
+              <button type="button" class="btn-danger-ghost" id="cancelDownloadBtn" style="height:28px;padding:0 10px;font-size:0.78rem;">បោះបង់</button>
+            </div>
+            <div class="progress-done-row" id="progressDoneRow" hidden>
+              <span class="done-badge">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                <span>ទាញយករួចរាល់!</span>
+              </span>
+              <a class="save-link-btn" id="manualSaveLink" href="#" download>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />
+                </svg>
+                <span>រក្សាទុកឯកសារ</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Batch Links Panel -->
+    <section class="panel" id="panelBatch" role="tabpanel" aria-labelledby="tabBatch" hidden>
+      <div class="batch-card">
+        <label for="batchTextarea" class="section-label" style="margin-top:0;">បិទភ្ជាប់លីងច្រើន (មួយជួរមួយលីង)</label>
+        <textarea
+          id="batchTextarea"
+          class="batch-textarea"
+          placeholder="https://www.youtube.com/watch?v=...&#10;https://www.tiktok.com/@.../video/...&#10;https://example.com/file.pdf"
+          spellcheck="false"
+        ></textarea>
+
+        <div class="batch-controls">
+          <div class="batch-options">
+            <select id="batchModeSelect" class="compact-select" aria-label="ទម្រង់ឯកសារ">
+              <option value="video:best">វីដេអូ (គុណភាពល្អបំផុត)</option>
+              <option value="video:720">វីដេអូ 720p (MP4)</option>
+              <option value="audio:192">សំឡេង MP3 (192k)</option>
+              <option value="direct:best">លីងឯកសារផ្ទាល់</option>
+            </select>
+            <button type="button" class="btn-secondary" id="batchClearBtn">សម្អាត</button>
+          </div>
+          <button type="button" class="btn-primary" id="batchStartBtn">ទាញយកទាំងអស់</button>
+        </div>
+
+        <div class="batch-list" id="batchList" hidden></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>
+      <strong>RDownload</strong><span class="footer-sep">·</span>ប្រើផ្ទាល់ខ្លួន<span class="footer-sep">·</span>គ្មានពាណិជ្ជកម្ម<span class="footer-sep">·</span>ប្រវត្តិរក្សាទុកតែលើឧបករណ៍អ្នកប៉ុណ្ណោះ
+    </p>
+  </footer>
+
+  <!-- History Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="history-drawer" id="historyDrawer" aria-label="ប្រវត្តិទាញយក" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <h2 class="drawer-title">ប្រវត្តិទាញយក</h2>
+        <p class="drawer-sub">រក្សាទុកតែក្នុង Browser របស់អ្នក</p>
+      </div>
+      <button type="button" class="icon-btn icon-btn-square" id="closeHistoryBtn" aria-label="បិទផ្ទាំងប្រវត្តិ">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="history-empty" id="historyEmpty">មិនទាន់មានប្រវត្តិទាញយកនៅឡើយទេ</div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+
+    <div class="drawer-footer">
+      <span id="historyFooterText" style="font-size:0.78rem;color:var(--ink-muted);">0 ឯកសារ</span>
+      <button type="button" class="btn-danger-ghost" id="clearHistoryBtn">លុបប្រវត្តិទាំងអស់</button>
+    </div>
+  </aside>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

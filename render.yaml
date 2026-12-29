@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: rdownload
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: MAX_FILE_SIZE_MB
+        value: "1024"
+      - key: JOB_TTL_SECONDS
+        value: "1200"
