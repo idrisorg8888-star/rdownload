@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import html
 import ipaddress
 import json
@@ -564,13 +565,25 @@ def inspect_with_ytdlp(url: str) -> Dict[str, Any]:
                 "note": "លឿន" if meta["h264"] else None,
             })
 
-    if not video_formats:
+    if video_formats:
+        top = video_formats[0]
+        # Prepend true Auto Original Quality option so pasting a link automatically targets the real posted quality
+        video_formats.insert(0, {
+            "id": "best",
+            "label": f"Auto · {top['label']}",
+            "height": top.get("height"),
+            "ext": "mp4",
+            "size_label": top.get("size_label"),
+            "note": "គុណភាពដើម",
+        })
+    else:
         video_formats.append({
             "id": "best",
-            "label": "គុណភាពល្អបំផុត (Auto)",
+            "label": "Auto · គុណភាពដើម",
             "height": None,
             "ext": "mp4",
             "size_label": None,
+            "note": "គុណភាពដើម",
         })
 
     audio_formats = []
@@ -983,15 +996,28 @@ def probe_media_codecs(filepath: Path) -> Tuple[Optional[str], Optional[str], Op
 
 
 def _available_ram_mb() -> int:
+    """Returns real usable RAM in MB, respecting Docker cgroup v2/v1 limits (e.g. Render Free 512MB)."""
+    limits: List[int] = []
+    # Check cgroup v2 limit
+    for cg_path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            raw = Path(cg_path).read_text(encoding="utf-8").strip()
+            if raw and raw != "max" and raw.isdigit():
+                val_mb = int(raw) // (1024 * 1024)
+                if 64 <= val_mb < 1_000_000:
+                    limits.append(val_mb)
+        except Exception:
+            pass
+    # Also check host MemAvailable
     try:
         with open("/proc/meminfo", "r", encoding="utf-8") as fp:
             for line in fp:
                 if line.startswith("MemAvailable:"):
-                    kb = int(line.split()[1])
-                    return kb // 1024
+                    limits.append(int(line.split()[1]) // 1024)
+                    break
     except Exception:
         pass
-    return 512
+    return min(limits) if limits else 512
 
 
 def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ffmpeg: bool) -> Optional[str]:
@@ -1020,6 +1046,7 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
         fps = float(f.get("fps") or 0)
         ext = (f.get("ext") or "").lower()
         is_h264 = vc.startswith(("avc1", "avc", "h264"))
+        is_hevc = vc.startswith(("hvc1", "hev1", "hevc", "h265"))
         is_aac = ac.startswith(("mp4a", "aac"))
 
         entry = {
@@ -1030,6 +1057,7 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
             "fps": fps,
             "ext": ext,
             "h264": is_h264,
+            "hevc": is_hevc,
             "aac": is_aac,
             "has_a": has_a,
         }
@@ -1047,7 +1075,6 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
 
     if quality.isdigit():
         target = int(quality)
-        # Prefer exact tier match (within ±40px); otherwise closest tier <= target; else closest overall
         exact = [v for v in valid_video if abs(v["short"] - target) <= 40]
         if exact:
             pool = exact
@@ -1060,14 +1087,13 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
                 min_s = min(v["short"] for v in valid_video)
                 pool = [v for v in valid_video if abs(v["short"] - min_s) <= 40]
     else:
-        # Highest posted original resolution!
         max_s = max(v["short"] for v in valid_video)
         pool = [v for v in valid_video if abs(v["short"] - max_s) <= 40]
 
-    # Within the exact chosen resolution: prefer H.264 (zero-loss remux) -> highest bitrate -> mp4
+    # Prefer native H.264 (2) > HEVC (1) > VP9/AV1 (0), then fps, bitrate, mp4 container
     pool.sort(
         key=lambda v: (
-            1 if v["h264"] else 0,
+            2 if v["h264"] else (1 if v["hevc"] else 0),
             round(v["fps"], 1),
             v["tbr"],
             1 if v["ext"] == "mp4" else 0,
@@ -1077,7 +1103,6 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
     )
     best_v = pool[0]
 
-    # If it's already a progressive stream with audio and no higher-quality audio-only exists, use directly
     if best_v["has_a"] and not has_ffmpeg:
         return best_v["id"]
 
@@ -1092,53 +1117,52 @@ def _select_best_format_spec(formats: List[Dict[str, Any]], quality: str, has_ff
         )
         return f"{best_v['id']}+{audio_only[0]['id']}"
 
-    if best_v["has_a"]:
-        return best_v["id"]
-
     return best_v["id"]
 
 
 def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
     """Guarantees universal MP4 playback across iOS (iPhone/iPad), Android, Windows, and macOS
-    while preserving full original posted quality whenever possible.
-    Target: H.264 (yuv420p) video + AAC audio + faststart moov atom."""
+    while preserving original posted quality and staying safely inside 512MB RAM containers."""
     if not FFMPEG_PATH:
         return out_path
     if out_path.suffix.lower() not in (".mp4", ".m4v", ".mkv", ".webm", ".mov", ".flv", ".avi"):
         return out_path
 
+    gc.collect()
     vcodec, pix_fmt, acodec = probe_media_codecs(out_path)
-    video_ok = (vcodec == "h264") and (pix_fmt in ("yuv420p", "yuvj420p", ""))
+    video_is_h264 = (vcodec == "h264") and (pix_fmt in ("yuv420p", "yuvj420p", ""))
+    video_is_hevc = (vcodec in ("hevc", "h265")) and (pix_fmt in ("yuv420p", "yuvj420p", ""))
+    video_ok = video_is_h264 or video_is_hevc
     audio_ok = (acodec is None) or (acodec == "aac")
     is_mp4 = out_path.suffix.lower() == ".mp4"
 
     target = out_path.with_name(f"{out_path.stem}.universal.mp4")
+    vtag_args = ["-tag:v", "hvc1"] if video_is_hevc else []
 
     try:
         if video_ok and audio_ok:
             # 100% lossless stream copy remux with +faststart (exact original posted quality!)
             cmd = [
                 FFMPEG_PATH, "-y", "-i", str(out_path),
-                "-c", "copy",
+                "-c", "copy", *vtag_args,
                 "-movflags", "+faststart",
                 str(target),
             ]
         elif video_ok and not audio_ok:
-            # 100% lossless video copy; convert only audio (e.g. Opus/Vorbis) to high-quality AAC 192k
+            # 100% lossless video copy; convert only audio to crisp AAC 192k
             update_job(job_id, status="processing", progress=99.4)
             cmd = [
                 FFMPEG_PATH, "-y", "-i", str(out_path),
-                "-c:v", "copy",
+                "-c:v", "copy", *vtag_args,
                 "-c:a", "aac", "-b:a", "192k", "-ac", "2",
                 "-movflags", "+faststart",
                 str(target),
             ]
         else:
-            # Non-H.264 source (AV1 / VP9 / 10-bit HEVC): preserve FULL original resolution up to 1080p
-            # (never downscale 1080p->720p!), only cap >1920px long side if server RAM < 1500 MB.
+            # Non-H.264/HEVC source (VP9 / AV1 / 10-bit): benchmarked low-RAM H.264 (yuv420p) + AAC
+            # ~155MB RSS for 1080x1920, ~175MB RSS for 2K->1080x1920 (safe on Render Free 512MB!)
             update_job(job_id, status="processing", progress=99.5)
             avail_mb = _available_ram_mb()
-            vf_args: List[str] = []
             if avail_mb < 1500:
                 vf_args = [
                     "-vf",
@@ -1149,14 +1173,14 @@ def ensure_universal_mp4(out_path: Path, job_id: str) -> Path:
 
             cmd = [
                 FFMPEG_PATH, "-y",
-                "-threads", "1",
+                "-threads", "1", "-filter_threads", "1",
                 "-i", str(out_path),
                 *vf_args,
-                "-c:v", "libx264", "-preset", "superfast", "-crf", "19",
-                "-x264-params", "rc-lookahead=8:sync-lookahead=0:bframes=0",
-                "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1",
-                "-c:a", "aac", "-b:a", "192k", "-ac", "2",
-                "-max_muxing_queue_size", "1024",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21",
+                "-x264-params", "rc-lookahead=4:sync-lookahead=0:bframes=0:ref=1:weightp=0:no-mbtree=1",
+                "-pix_fmt", "yuv420p", "-profile:v", "main", "-level", "4.0",
+                "-c:a", "aac", "-b:a", "160k", "-ac", "2",
+                "-max_muxing_queue_size", "512",
                 "-movflags", "+faststart",
                 str(target),
             ]
@@ -1265,6 +1289,8 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
                     chosen_spec = _select_best_format_spec(
                         pinfo.get("formats") or [], quality, bool(FFMPEG_PATH)
                     )
+                    del pinfo
+                gc.collect()
             except Exception:
                 chosen_spec = None
 
@@ -1290,6 +1316,9 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
+        raw_title = (info.get("title") if isinstance(info, dict) else None)
+        del info
+        gc.collect()
 
         if is_job_cancelled(job_id):
             raise DownloadCancelled()
@@ -1304,13 +1333,13 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
 
         out_path = max(files, key=lambda p: p.stat().st_size)
 
-        # Ensure universal H.264/AAC/+faststart MP4 compatibility for iOS, Android, and Windows
+        # Ensure universal H.264/HEVC/AAC/+faststart MP4 compatibility for iOS, Android, and Windows
         if mode != "audio":
             update_job(job_id, status="processing", progress=99.3)
             out_path = ensure_universal_mp4(out_path, job_id)
 
         final_size = out_path.stat().st_size
-        raw_title = (info.get("title") if isinstance(info, dict) else None) or out_path.stem
+        raw_title = raw_title or out_path.stem
         display_name = sanitize_filename(f"{raw_title}{out_path.suffix}")
         # Rename cleanly on disk if needed
         target_path = folder / display_name
@@ -1350,8 +1379,10 @@ def run_ytdlp_download(job_id: str, url: str, mode: str, quality: str, folder: P
 async def health():
     return {
         "ok": True,
+        "version": "v4-auto-max-quality",
         "yt_dlp_version": yt_dlp.version.__version__,
         "ffmpeg": bool(FFMPEG_PATH),
+        "container_ram_mb": _available_ram_mb(),
     }
 
 

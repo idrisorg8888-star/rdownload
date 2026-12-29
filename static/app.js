@@ -206,6 +206,16 @@
 
   el.urlInput.addEventListener("input", updateClearBtn);
 
+  el.urlInput.addEventListener("paste", () => {
+    setTimeout(() => {
+      updateClearBtn();
+      const val = el.urlInput.value.trim();
+      if (/^https?:\/\//i.test(val)) {
+        inspectCurrentUrl();
+      }
+    }, 60);
+  });
+
   el.clearUrlBtn.addEventListener("click", () => {
     el.urlInput.value = "";
     updateClearBtn();
@@ -585,12 +595,12 @@
       try {
         const resp = await fetch(`/api/jobs/${jobId}`);
         if (resp.status === 404) {
-          throw new Error("Server បានចាប់ផ្តើមឡើងវិញបណ្តោះអាសន្ន។ សូមសាកជ្រើស 720p HD ឬ 1080p HD ម្តងទៀត។");
+          throw new Error("Server បានចាប់ផ្តើមឡើងវិញបណ្តោះអាសន្ន។ សូមសាកម្តងទៀត។");
         }
         if (!resp.ok) {
           failCount += 1;
-          if (failCount < 5) return;
-          throw new Error("បាត់ការតភ្ជាប់ជាមួយការងារទាញយក។");
+          if (failCount < 10) return;
+          throw new Error(`បាត់ការតភ្ជាប់ជាមួយការងារទាញយក (HTTP ${resp.status})។`);
         }
         failCount = 0;
         const job = await resp.json();
