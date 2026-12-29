@@ -30,7 +30,7 @@ STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE_MB = int(os.environ.get("MAX_FILE_SIZE_MB", "2048"))
 MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
-JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_SECONDS", "1800"))  # 30 minutes
+JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_SECONDS", "300"))  # 5 minutes
 MAX_THUMB_BYTES = 5 * 1024 * 1024  # 5 MB
 FFMPEG_PATH = shutil.which("ffmpeg")
 
@@ -305,7 +305,7 @@ def cleanup_old_jobs() -> None:
 
 async def periodic_cleanup_task() -> None:
     while True:
-        await asyncio.sleep(300)
+        await asyncio.sleep(60)
         try:
             cleanup_old_jobs()
         except Exception:

@@ -23,16 +23,6 @@
     </a>
 
     <div class="header-actions">
-      <button type="button" class="icon-btn has-badge" id="historyToggleBtn" aria-label="ប្រវត្តិទាញយក" aria-controls="historyDrawer" aria-expanded="false">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M12 7v5l3 2" />
-        </svg>
-        <span class="icon-btn-label">ប្រវត្តិ</span>
-        <span class="count-badge" id="historyCount" hidden>0</span>
-      </button>
-
       <button type="button" class="icon-btn icon-btn-square" id="themeToggleBtn" aria-label="ប្តូរផ្ទៃពន្លឺ ឬងងឹត" title="ប្តូរផ្ទៃពន្លឺ / ងងឹត">
         <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="4" />
@@ -260,35 +250,9 @@
 
   <footer class="site-footer">
     <p>
-      <strong>RDownload</strong><span class="footer-sep">·</span>ប្រើផ្ទាល់ខ្លួន<span class="footer-sep">·</span>គ្មានពាណិជ្ជកម្ម<span class="footer-sep">·</span>ប្រវត្តិរក្សាទុកតែលើឧបករណ៍អ្នកប៉ុណ្ណោះ
+      <strong>RDownload</strong><span class="footer-sep">·</span>ប្រើផ្ទាល់ខ្លួន<span class="footer-sep">·</span>គ្មានពាណិជ្ជកម្ម<span class="footer-sep">·</span>មិនរក្សាទុកទិន្នន័យ
     </p>
   </footer>
-
-  <!-- History Drawer -->
-  <div class="drawer-backdrop" id="drawerBackdrop"></div>
-  <aside class="history-drawer" id="historyDrawer" aria-label="ប្រវត្តិទាញយក" aria-hidden="true">
-    <div class="drawer-header">
-      <div>
-        <h2 class="drawer-title">ប្រវត្តិទាញយក</h2>
-        <p class="drawer-sub">រក្សាទុកតែក្នុង Browser របស់អ្នក</p>
-      </div>
-      <button type="button" class="icon-btn icon-btn-square" id="closeHistoryBtn" aria-label="បិទផ្ទាំងប្រវត្តិ">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-          <path d="M18 6 6 18M6 6l12 12" />
-        </svg>
-      </button>
-    </div>
-
-    <div class="drawer-body">
-      <div class="history-empty" id="historyEmpty">មិនទាន់មានប្រវត្តិទាញយកនៅឡើយទេ</div>
-      <div class="history-list" id="historyList"></div>
-    </div>
-
-    <div class="drawer-footer">
-      <span id="historyFooterText" style="font-size:0.78rem;color:var(--ink-muted);">0 ឯកសារ</span>
-      <button type="button" class="btn-danger-ghost" id="clearHistoryBtn">លុបប្រវត្តិទាំងអស់</button>
-    </div>
-  </aside>
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 

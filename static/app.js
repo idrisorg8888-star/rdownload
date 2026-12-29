@@ -1,14 +1,13 @@
 (() => {
   "use strict";
 
-  const HISTORY_KEY = "rdownload_history_v1";
   const THEME_KEY = "rdownload_theme_v2";
-  const MAX_HISTORY = 40;
 
   const state = {
-    mode: "video", // video | audio | direct
+    mode: "video", // video | audio | image | direct
     inspected: null,
     selectedQuality: "best",
+    selectedMediaUrl: null,
     activeJobId: null,
     pollTimer: null,
     batchRunning: false,
@@ -20,16 +19,6 @@
     themeToggleBtn: $("themeToggleBtn"),
     themeIconSun: $("themeIconSun"),
     themeIconMoon: $("themeIconMoon"),
-
-    historyToggleBtn: $("historyToggleBtn"),
-    historyCount: $("historyCount"),
-    historyDrawer: $("historyDrawer"),
-    drawerBackdrop: $("drawerBackdrop"),
-    closeHistoryBtn: $("closeHistoryBtn"),
-    historyEmpty: $("historyEmpty"),
-    historyList: $("historyList"),
-    historyFooterText: $("historyFooterText"),
-    clearHistoryBtn: $("clearHistoryBtn"),
 
     tabSingle: $("tabSingle"),
     tabBatch: $("tabBatch"),
@@ -130,17 +119,6 @@
     return `${m} នាទី ${s} វិនាទី`;
   }
 
-  function formatRelativeTime(ts) {
-    const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (diff < 60) return "ទើបតែរួច";
-    if (diff < 3600) return `${Math.floor(diff / 60)} នាទីមុន`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)} ម៉ោងមុន`;
-    return new Date(ts).toLocaleDateString("km-KH", {
-      month: "short",
-      day: "numeric",
-    });
-  }
-
   function triggerBrowserDownload(url, filename) {
     const a = document.createElement("a");
     a.href = url;
@@ -187,121 +165,6 @@
   el.themeToggleBtn.addEventListener("click", () => {
     const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
     applyTheme(current === "dark" ? "light" : "dark");
-  });
-
-  /* ---------- History (localStorage only) ---------- */
-
-  function loadHistory() {
-    try {
-      const raw = localStorage.getItem(HISTORY_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr : [];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  function saveHistory(items) {
-    try {
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, MAX_HISTORY)));
-    } catch (_) {}
-    renderHistory();
-  }
-
-  function addHistoryItem(entry) {
-    const items = loadHistory();
-    items.unshift({
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      title: entry.title || entry.url,
-      url: entry.url,
-      platform: entry.platform || "Link",
-      formatLabel: entry.formatLabel || "",
-      sizeLabel: entry.sizeLabel || "",
-      timestamp: Date.now(),
-    });
-    saveHistory(items);
-  }
-
-  function renderHistory() {
-    const items = loadHistory();
-    el.historyCount.textContent = String(items.length);
-    el.historyCount.hidden = items.length === 0;
-    el.historyFooterText.textContent = `${items.length} ឯកសារ`;
-    el.historyEmpty.hidden = items.length > 0;
-    el.clearHistoryBtn.disabled = items.length === 0;
-    el.historyList.innerHTML = "";
-
-    items.forEach((item) => {
-      const row = document.createElement("div");
-      row.className = "history-item";
-
-      const title = document.createElement("div");
-      title.className = "history-item-title";
-      title.textContent = item.title;
-
-      const meta = document.createElement("div");
-      meta.className = "history-item-meta";
-      const parts = [item.platform, item.formatLabel, item.sizeLabel, formatRelativeTime(item.timestamp)].filter(Boolean);
-      meta.textContent = parts.join(" · ");
-
-      const actions = document.createElement("div");
-      actions.className = "history-item-actions";
-
-      const reuseBtn = document.createElement("button");
-      reuseBtn.type = "button";
-      reuseBtn.className = "mini-btn";
-      reuseBtn.textContent = "ប្រើលីងនេះម្តងទៀត";
-      reuseBtn.addEventListener("click", () => {
-        closeHistory();
-        switchTab("single");
-        el.urlInput.value = item.url;
-        updateClearBtn();
-        el.urlInput.focus();
-        inspectCurrentUrl();
-      });
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "mini-btn danger";
-      delBtn.textContent = "លុប";
-      delBtn.addEventListener("click", () => {
-        const next = loadHistory().filter((x) => x.id !== item.id);
-        saveHistory(next);
-      });
-
-      actions.append(reuseBtn, delBtn);
-      row.append(title, meta, actions);
-      el.historyList.appendChild(row);
-    });
-  }
-
-  function openHistory() {
-    renderHistory();
-    el.historyDrawer.classList.add("open");
-    el.drawerBackdrop.classList.add("open");
-    el.historyDrawer.setAttribute("aria-hidden", "false");
-    el.historyToggleBtn.setAttribute("aria-expanded", "true");
-  }
-
-  function closeHistory() {
-    el.historyDrawer.classList.remove("open");
-    el.drawerBackdrop.classList.remove("open");
-    el.historyDrawer.setAttribute("aria-hidden", "true");
-    el.historyToggleBtn.setAttribute("aria-expanded", "false");
-  }
-
-  el.historyToggleBtn.addEventListener("click", openHistory);
-  el.closeHistoryBtn.addEventListener("click", closeHistory);
-  el.drawerBackdrop.addEventListener("click", closeHistory);
-  el.clearHistoryBtn.addEventListener("click", () => {
-    saveHistory([]);
-    showToast("បានលុបប្រវត្តិទាំងអស់រួចរាល់");
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && el.historyDrawer.classList.contains("open")) {
-      closeHistory();
-    }
   });
 
   /* ---------- Tabs ---------- */
@@ -772,29 +635,6 @@
 
           triggerBrowserDownload(fileUrl, job.filename);
           showToast("ទាញយករួចរាល់! កំពុងរក្សាទុកឯកសារ...");
-
-          const fmtLabel =
-            dlMode === "direct"
-              ? "Direct"
-              : dlMode === "image"
-              ? dlQuality === "736"
-                ? "Image 736px"
-                : "Image HD"
-              : dlMode === "audio"
-              ? dlQuality === "m4a"
-                ? "M4A"
-                : `MP3 ${dlQuality}k`
-              : dlQuality === "best"
-              ? "MP4 Auto"
-              : `MP4 ${dlQuality}p`;
-
-          addHistoryItem({
-            title: job.filename || inspectedSnapshot.title,
-            url: inspectedSnapshot.url,
-            platform: inspectedSnapshot.platform,
-            formatLabel: fmtLabel,
-            sizeLabel,
-          });
         } else if (job.status === "cancelled") {
           stopPolling();
           state.activeJobId = null;
@@ -927,13 +767,6 @@
           item.row.appendChild(saveA);
 
           triggerBrowserDownload(saveA.href, result.filename);
-          addHistoryItem({
-            title: result.filename || item.url,
-            url: item.url,
-            platform: "Batch",
-            formatLabel: mode === "audio" ? "MP3" : mode === "direct" ? "Direct" : "MP4",
-            sizeLabel: formatBytes(result.total_bytes || result.downloaded_bytes),
-          });
         } else {
           item.statusEl.textContent = result.error || "បរាជ័យ";
           item.statusEl.className = "batch-item-status err";
@@ -951,7 +784,11 @@
   });
 
   /* ---------- Init ---------- */
+  // Wipe any previously saved history from older versions
+  try {
+    localStorage.removeItem("rdownload_history_v1");
+    localStorage.removeItem("linksave_history_v1");
+  } catch (_) {}
   initTheme();
-  renderHistory();
   updateClearBtn();
 })();
